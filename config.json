@@ -1,0 +1,14 @@
+{
+  "folder_path": {
+    "src_xml": "W:\\",
+    "folder_sfcTemp": "D:\\Project\\J58\\sfcTemp",
+    "folder_AMR": "D:\\Project\\J58\\AMR\\AMRII\\XML",
+    "folder_AMR_Error_Image": "D:\\Project\\J58\\AMR\\AMRII\\XML\\error_image",
+    "folder_AMR_Error_Xml": "D:\\Project\\J58\\AMR\\AMRII\\XML\\error_xml"
+  },
+  "debug_mode": true,
+  "images": {
+    "validation": "any_available",
+    "wait_seconds": 2
+  }
+}

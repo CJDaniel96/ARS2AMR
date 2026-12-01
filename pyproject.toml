@@ -1,0 +1,9 @@
+[project]
+name = "ars2amr"
+version = "0.1.0"
+description = "Process AOI exports for AMR."
+requires-python = ">=3.6"
+dependencies = []
+
+[tool.uv]
+package = false
