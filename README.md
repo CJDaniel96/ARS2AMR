@@ -31,13 +31,29 @@ uv run --locked python ARS2AMR.py --once
 uv run --locked python ARS2AMR.py --once --config .\config.test.json
 ```
 
+## 補處理指定日期或時間區段
+
+按日期掃描指定的 `YYYYMMDD` 目錄及其子目錄。`--date` 接受 `YYYY-MM-DD` 或 `YYYYMMDD`。
+
+```powershell
+uv run --locked python ARS2AMR.py --date 2026-11-18
+```
+
+按時間區段補資料時，同時指定 `--start` 和 `--end`。程式會掃描區段涵蓋的日期目錄，並依來源 XML 檔名末尾的 `YYYYMMDDHHMMSS` 時間戳篩選。起訖時間都包含在內，跨日也適用。請使用 AOI 檔名所用的本地時間。
+
+```powershell
+uv run --locked python ARS2AMR.py --start 2026-11-18T23:00:00 --end 2026-11-19T01:00:00
+```
+
+兩種補資料模式都掃描一輪後結束，也可以搭配 `--config`。補資料需要仍存在的來源 XML 和影像。兩處 XML 都成功輸出後，程式會刪除該筆來源 XML。
+
 ## 設定
 
 Windows 路徑在 JSON 中要寫成 `"W:\\"` 或 `"D:\\Project\\J58\\sfcTemp"`。相對路徑以設定檔所在的目錄為基準。
 
 | 設定 | 用途 |
 | --- | --- |
-| `folder_path.src_xml` | AOI 匯出根目錄。程式會搜尋根目錄下以執行電腦當天日期命名的 `YYYYMMDD` 資料夾及其子目錄。 |
+| `folder_path.src_xml` | AOI 匯出根目錄。預設掃描執行電腦當天的 `YYYYMMDD` 資料夾及其子目錄。 |
 | `folder_path.folder_sfcTemp` | 存放輸出 XML 和影像的暫存目錄。 |
 | `folder_path.folder_AMR` | 接收改寫後 XML 的 AMR 目錄。 |
 | `folder_path.folder_AMR_Error_Image` | 接收影像驗證失敗的來源 XML。 |
@@ -65,4 +81,4 @@ Windows 路徑在 JSON 中要寫成 `"W:\\"` 或 `"D:\\Project\\J58\\sfcTemp"`�
 | `sfcTemp` 只有 XML | 先看 XML 的 `Panel Status`。若為 `PASS` 且沒有影像引用，只有 XML 是正常結果。 |
 | 缺少其中一張影像 | 在 `debug.log` 搜尋 `omitted missing image(s)`，確認列出的影像是否已匯出到來源 XML 同一層。若影像到達較慢，可調整 `images.wait_seconds`。 |
 | `FAIL` XML 沒有進到輸出目錄 | 查看 `folder_AMR_Error_Image` 與 `debug.log` 的原因，確認 AOI 影像檔名、可讀取性及目前的驗證模式。 |
-| 程式完全掃不到 XML | 確認 `src_xml` 指向日期目錄的上一層，來源有當天的 `YYYYMMDD` 目錄，且執行帳號能讀取該位置。 |
+| 程式完全掃不到 XML | 確認 `src_xml` 指向日期目錄的上一層，來源有對應日期的 `YYYYMMDD` 目錄，且執行帳號能讀取該位置。 |

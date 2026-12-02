@@ -200,17 +200,29 @@ class ARS_func:
             LOGGER.warning("%s: omitted missing image(s): %s", source, ", ".join(map(str, sorted(omitted))))
         return copies
 
-    def process_file(self, source):
+    def process_file(self, source, time_range=None):
         try:
             barcode, timestamp = source.stem.rsplit("_", 1)
             if not barcode or len(timestamp) != 14:
                 raise ValueError("Expected <barcode>_YYYYMMDDHHMMSS.xml")
-            day = datetime.strptime(timestamp, "%Y%m%d%H%M%S").date().isoformat()
+            captured_at = datetime.strptime(timestamp, "%Y%m%d%H%M%S")
+        except ValueError as error:
+            if time_range is None:
+                self.move_error(source, self.paths["folder_AMR_Error_Xml"], error)
+            else:
+                LOGGER.warning("%s: skipping XML with an invalid filename timestamp: %s", source, error)
+            return
+
+        if time_range is not None and not time_range[0] <= captured_at <= time_range[1]:
+            return
+
+        try:
             tree = self.read_panel(source)
         except (ET.ParseError, ValueError, LookupError) as error:
             self.move_error(source, self.paths["folder_AMR_Error_Xml"], error)
             return
 
+        day = captured_at.date().isoformat()
         result_name = f"{timestamp}_{barcode}_T"
         output_prefix = f"{day}/{timestamp}/{result_name}@"
         try:
@@ -239,37 +251,82 @@ class ARS_func:
         destination.mkdir(parents=True, exist_ok=True)
         shutil.move(str(source), str(destination / source.name))
 
-    def run(self):
-        today = datetime.now().strftime("%Y%m%d")
+    def run(self, scan_date=None, time_range=None):
+        if time_range is None:
+            day = scan_date or datetime.now().date()
+            first_day = last_day = day.isoformat().replace("-", "")
+        else:
+            first_day, last_day = (bound.date().isoformat().replace("-", "") for bound in time_range)
+
+        source_root = self.paths["src_xml"]
         try:
-            with os.scandir(self.paths["src_xml"]) as entries:
-                folder = next((entry.path for entry in entries if entry.name == today and entry.is_dir()), None)
+            with os.scandir(source_root) as entries:
+                folders = sorted(
+                    entry.path for entry in entries
+                    if len(entry.name) == 8 and entry.name.isdigit()
+                    and first_day <= entry.name <= last_day and entry.is_dir()
+                )
         except OSError:
-            LOGGER.exception("Cannot scan AOI source directory %s", self.paths["src_xml"])
+            LOGGER.exception("Cannot scan AOI source directory %s", source_root)
             return
-        if folder is None:
-            return
+
+        if not folders and (scan_date is not None or time_range is not None):
+            LOGGER.warning("No AOI date folders found under %s for %s through %s", source_root, first_day, last_day)
 
         def log_scan_error(error):
             LOGGER.error("Cannot scan AOI directory: %s", error)
 
-        for directory, _, files in os.walk(folder, onerror=log_scan_error):
-            for name in files:
-                if not name.lower().endswith(".xml"):
-                    continue
-                source = Path(directory) / name
-                try:
-                    self.process_file(source)
-                except OSError:
-                    LOGGER.exception("Could not process %s; retrying if the source XML still exists", source)
+        for folder in folders:
+            for directory, _, files in os.walk(folder, onerror=log_scan_error):
+                for name in files:
+                    if not name.lower().endswith(".xml"):
+                        continue
+                    source = Path(directory) / name
+                    try:
+                        self.process_file(source, time_range)
+                    except OSError:
+                        LOGGER.exception(
+                            "Could not process %s; source XML can be retried if it still exists", source
+                        )
 
+
+
+def parse_scan_date(value):
+    date_format = "%Y%m%d" if len(value) == 8 else "%Y-%m-%d"
+    try:
+        return datetime.strptime(value, date_format).date()
+    except ValueError:
+        raise argparse.ArgumentTypeError("expected a date in YYYY-MM-DD or YYYYMMDD format") from None
+
+
+def parse_scan_time(value):
+    try:
+        return datetime.strptime(value, "%Y-%m-%dT%H:%M:%S")
+    except ValueError:
+        raise argparse.ArgumentTypeError("expected a local time in YYYY-MM-DDTHH:MM:SS format") from None
 
 
 def main():
     parser = argparse.ArgumentParser(description="Process AOI exports for AMR.")
     parser.add_argument("--config", default=DEFAULT_CONFIG, help="Path to the JSON configuration")
     parser.add_argument("--once", action="store_true", help="Scan the AOI source once and exit")
+    parser.add_argument("--date", type=parse_scan_date, metavar="YYYY-MM-DD",
+                        help="Process the specified date folder once (also accepts YYYYMMDD)")
+    parser.add_argument("--start", type=parse_scan_time, metavar="YYYY-MM-DDTHH:MM:SS",
+                        help="First AOI filename timestamp to include; use with --end")
+    parser.add_argument("--end", type=parse_scan_time, metavar="YYYY-MM-DDTHH:MM:SS",
+                        help="Last AOI filename timestamp to include; use with --start")
     args = parser.parse_args()
+
+    if args.date is not None and (args.start is not None or args.end is not None):
+        parser.error("use --date or --start and --end")
+    if (args.start is None) != (args.end is None):
+        parser.error("--start and --end must be used together")
+    if args.start is not None and args.start > args.end:
+        parser.error("--start must be at or before --end")
+
+    time_range = (args.start, args.end) if args.start is not None else None
+    run_once = args.once or args.date is not None or time_range is not None
 
     try:
         processor = ARS_func(cfg=args.config)
@@ -279,8 +336,8 @@ def main():
 
     try:
         while True:
-            processor.run()
-            if args.once:
+            processor.run(scan_date=args.date, time_range=time_range)
+            if run_once:
                 return
             time.sleep(1)
     except KeyboardInterrupt:
